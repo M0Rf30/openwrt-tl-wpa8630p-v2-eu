@@ -1,0 +1,118 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: OpenWrt version (empty for latest stable)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      released: ${{ steps.version.outputs.released }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version=${INPUT_VERSION:-$(scripts/latest-version.sh)}
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]]
+          tag="v$version-r$(cat REVISION)"
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q '.[].tag_name')
+          released=false
+          if grep -qxF "$tag" <<<"$tags"; then released=true; fi
+          printf '%s\n' "version=$version" "tag=$tag" "released=$released" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    # The daily run only builds when there is something new to release
+    if: github.event_name != 'schedule' || needs.check.outputs.released == 'false'
+    runs-on: ubuntu-latest
+    outputs:
+      kernel_fits: ${{ steps.build.outputs.kernel_fits }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: scripts/build.sh "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: out/
+          if-no-files-found: error
+
+  release:
+    needs: [check, build]
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.check.outputs.released == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+      TAG: ${{ needs.check.outputs.tag }}
+      KERNEL_FITS: ${{ needs.build.outputs.kernel_fits }}
+    steps:
+      - run: gh run download "$GITHUB_RUN_ID" -n image -D out
+      - run: cd out && sha256sum --ignore-missing -c sha256sums
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*.bin
+      - name: Publish release
+        run: |
+          flags=()
+          {
+            echo "OpenWrt $VERSION for the TP-Link TL-WPA8630P(EU) **v2.0** only."
+            echo
+            echo "- \`*-squashfs-sysupgrade.bin\`: upgrade from OpenWrt"
+            echo "- \`*-squashfs-factory.bin\`: install from the TP-Link firmware"
+            echo
+            echo "Built and checked automatically, not booted on a device. Back up first and read the [README](https://github.com/$GITHUB_REPOSITORY#readme)."
+            if [ "$KERNEL_FITS" != true ]; then
+              echo
+              echo "> [!WARNING]"
+              echo "> The kernel is larger than the size recorded in the device's flash. It is not known whether the bootloader accepts that, so this is a pre-release."
+            fi
+          } >notes.md
+          if [ "$KERNEL_FITS" != true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "OpenWrt $VERSION (r${TAG##*-r})" \
+            --notes-file notes.md "${flags[@]}" out/*.bin out/*.manifest out/sha256sums
+
+  keepalive:
+    # GitHub disables schedules after 60 days without commits; enabling resets that
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow enable build.yml -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

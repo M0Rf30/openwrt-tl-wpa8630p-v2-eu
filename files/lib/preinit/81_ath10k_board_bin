@@ -1,0 +1,17 @@
+# QCA9888 board-id 20 has no entry in board-2.bin on this device: the unit's
+# own pre-calibration data doubles as the board file. Must exist before
+# kmodloader probes ath10k, hence preinit (after mount_root).
+do_ath10k_board_bin() {
+	local out=/lib/firmware/ath10k/QCA9888/hw2.0/board.bin
+	local part
+
+	[ -s "$out" ] && return 0
+
+	part=$(find_mtd_part art)
+	[ -n "$part" ] || return 0
+
+	# offset 0x5000, length 0x2f20
+	dd if="$part" of="$out" bs=32 skip=640 count=377 2>/dev/null
+}
+
+boot_hook_add preinit_main do_ath10k_board_bin

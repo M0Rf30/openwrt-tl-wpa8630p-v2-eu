@@ -1,0 +1,20 @@
+# Packages added to (or, with "-", removed from) the OpenWrt defaults.
+# The flash has 6016 KB for kernel, system and settings, so every KB counts.
+
+# WPA2 only: the build with WPA3 needs a TLS library
+wpad-basic -wpad-basic-mbedtls
+
+# No TLS and no package manager
+-libustream-mbedtls -apk-mbedtls -ca-bundle
+
+# Access point only: no firewall, PPP, DHCPv6 or router advertisements
+-ppp -ppp-mod-pppoe
+-firewall4 -nftables -kmod-nft-offload
+-odhcp6c -odhcpd-ipv6only
+
+# LuCI, listed by part because luci-light pulls in the firewall
+luci-base luci-mod-admin-full luci-theme-bootstrap luci-app-commands
+uhttpd uhttpd-mod-ubus rpcd-mod-rrdns
+
+# Powerline
+open-plc-utils-plctool open-plc-utils-plcrate open-plc-utils-hpavkeys

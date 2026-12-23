@@ -1,0 +1,29 @@
+Enable the TL-WPA8630P v2 in the ImageBuilder and keep settings on sysupgrade.
+
+tplink-safeloader places the JFFS2 end-of-filesystem marker on a 64k boundary.
+sysupgrade writes the saved settings at that marker, but this flash uses 4k
+erase blocks, so the kernel starts rootfs_data at the next 4k boundary. The new
+system finds no filesystem there and formats it, losing the settings.
+
+Build the sysupgrade image with pad-rootfs and a 4k block size instead. The
+kernel and rootfs keep the same offsets.
+
+--- a/target/linux/ath79/image/tiny-tp-link.mk
++++ b/target/linux/ath79/image/tiny-tp-link.mk
+@@ -268,13 +268,15 @@
+   SOC := qca9563
+   DEVICE_MODEL := TL-WPA8630P
+   IMAGE_SIZE := 6016k
++  BLOCKSIZE := 4k
++  IMAGE/sysupgrade.bin := append-kernel | append-rootfs | pad-rootfs | \
++	check-size | append-metadata
+   DEVICE_PACKAGES := kmod-ath10k-ct ath10k-firmware-qca9888-ct
+   DEVICE_COMPAT_VERSION := 2.0
+   DEVICE_COMPAT_MESSAGE := The flash erase blocksize has changed to 4k from the 64k in previous versions, \
+     so the JFFS2 settings partition MUST be reformatted to avoid data corruption. \
+     Backup your settings before upgrading, then during sysupgrade, \
+     de-select "Keep settings" and select "Force" to continue (equivilant to "sysupgrade -n -F").
+-  DEFAULT := n
+ endef
+ 
+ define Device/tplink_tl-wpa8630p-v2-int
