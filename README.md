@@ -23,7 +23,7 @@ This is an access point image. **It has no firewall, so don't use it as an inter
 
 ## Fixes over plain OpenWrt
 
-- **Settings survive upgrades.** OpenWrt's image puts the marker for saved settings on a 64 KB boundary, but this flash uses 4 KB blocks, so the new system looks in the wrong place and starts from defaults. See the [patch](patches/0001-ath79-tl-wpa8630p-v2-enable-and-fix-sysupgrade.patch).
+- **Settings survive upgrades.** OpenWrt's image puts the marker for saved settings on a 64 KB boundary, but this flash uses 4 KB blocks, so the new system looks in the wrong place and starts from defaults. Every build is checked for this, but an upgrade with this fix has not been tried on a device yet, so keep a backup. See the [patch](patches/0001-ath79-tl-wpa8630p-v2-enable-and-fix-sysupgrade.patch).
 - **5 GHz works.** Recent versions no longer provide the board file this radio needs. A [boot script](files/lib/preinit/81_ath10k_board_bin) creates it from the device's own calibration data.
 
 ## Install
